@@ -1,0 +1,12 @@
+{
+  "name": "greet",
+  "version": "0.1.0",
+  "digest": "sha256:04582bacb99f27cbbc6258761dc0aa299268e1c0d9212ae0af907fb79ee6b42f",
+  "dependencies": {
+    "hello": "^0.1.0"
+  },
+  "repository": "ouro-language/ouro",
+  "revision": "503181e00aaf86a87a0fc03a659d724577cb6ffc",
+  "directory": "samples/pkg/registry/greet",
+  "yanked": false
+}

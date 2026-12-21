@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency: ${{ github.event_name == 'push' && 'registry-main' || github.run_id }}
+
+jobs:
+  registry:
+    name: Registry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    env:
+      OURO_JOBS: "4"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate index and publication history
+        id: set
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -B -m unittest discover -s tests -v
+          # A failed publication still advances main.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_RUN_NUMBER" != 1 ]; then
+            runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/registry.yml/runs"
+            published=$(curl -fsS --retry 3 "$runs?event=push&branch=main&status=success&per_page=1")
+            BASE=$(jq -r '.workflow_runs[0].head_sha // empty' <<< "$published")
+            if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Missing last successful registry publication" >&2
+              exit 1
+            fi
+            if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$BASE"
+            fi
+          fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            pin=$(python3 -B tools/registry.py pin)
+          else
+            pin=$(python3 -B tools/registry.py pin --base "$BASE")
+          fi
+          echo "compiler=$pin" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Ouro
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ouro-language/ouro
+          ref: ${{ github.event_name == 'schedule' && 'main' || steps.set.outputs.compiler }}
+          path: .work/ouro
+          persist-credentials: false
+
+      - name: Build and verify the pinned set
+        if: github.event_name != 'schedule'
+        run: python3 -B tools/registry.py build --fetch
+
+      - name: Test the set against upstream main
+        if: github.event_name == 'schedule'
+        run: python3 -B tools/registry.py probe --fetch
+
+      - name: Check seal handling and the binary digest
+        run: python3 -B tests/check_inspector.py -v
+
+      - name: Upload compatibility report
+        if: ${{ !cancelled() && hashFiles('dist/compatibility.json') != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compatibility
+          path: dist/compatibility.json
+          if-no-files-found: error
+
+      - name: Upload verified registry
+        if: success() && github.event_name == 'push'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: registry
+          path: |
+            dist/registry.zip
+            dist/registry.zip.sha256
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+import "../../../std/test.ouro", "_ouro_pkgs/hello/src/lib.ouro";
+
+-- @entry main
+def main : IO Unit :=
+    test_run
+      [ assert_true "hello_id preserves True" (hello_id Bool True)
+      , assert_true "hello_id preserves False" (notb (hello_id Bool False))
+      ]

@@ -1,0 +1,10 @@
+{
+  "name": "hello",
+  "version": "0.1.0",
+  "digest": "sha256:53232234a564ce08ab14837e0abf0f8952004852866f5202483fd739097067cb",
+  "dependencies": {},
+  "repository": "ouro-language/ouro",
+  "revision": "503181e00aaf86a87a0fc03a659d724577cb6ffc",
+  "directory": "samples/pkg/registry/hello",
+  "yanked": false
+}

@@ -1,0 +1,50 @@
+-- @entry main
+
+import "../tools/pkg/tree.ouro";
+
+private def registry_fail (message : String) : IO Unit :=
+    do eprintln message; exit 1
+
+private def registry_dependency_field (entry : Pair String String) : Pair String Json :=
+    let (MkPair name range) := entry in MkPair String Json name (JStr range);
+
+private def registry_metadata (pkg : Pkg) (digest : String) : Json :=
+    JObj
+      [ MkPair String Json "name" (JStr (pkg_name pkg))
+      , MkPair String Json "version" (JStr (pkg_version pkg))
+      , MkPair String Json "digest" (JStr digest)
+      , MkPair String Json "dependencies" (JObj (map (Pair String String) (Pair String Json)
+          registry_dependency_field (pkg_deps pkg))) ];
+
+private def registry_hash_tree (dir : String) (pkg : Pkg) : IO Unit :=
+    do let! walked := fs_walk_checked dir;
+       match! pkg_tree_walked True dir dir (Nothing String) walked with
+       | Left error => registry_fail (fs_error_message error)
+       | Right digest => println (gate_json_print (registry_metadata pkg digest))
+       end
+
+private def registry_check_manifest (dir : String) (doc : SealDoc) : IO Unit :=
+    let pkg : Pkg := seal_to_pkg doc in
+    -- seal_to_pkg defaults a missing version to 0.0.0. An index entry needs an explicit version.
+    let version : String := seal_field_text (seal_block_named doc "project") "version" "" in
+    if str_null version || notb (pkg_manifest_ok pkg) then registry_fail "invalid package identity"
+    else match find (Pair String String)
+      (fun (dep : Pair String String) => notb (pkg_range_ok (snd String String dep))) (pkg_deps pkg) with
+    | Just dep => let (MkPair name _) := dep in
+        registry_fail (str_concat "invalid dependency range for " name)
+    | Nothing => registry_hash_tree dir pkg
+    end
+
+private def registry_inspect (dir : String) : IO Unit :=
+    match! fs_read_checked (fs_child dir pkg_manifest_name) with
+    | Left error => registry_fail (fs_error_message error)
+    | Right text => match seal_parse_checked text with
+        | Left line => registry_fail (str_concat "invalid Ouro.seal at line " (str_of_nat line))
+        | Right doc => registry_check_manifest dir doc
+        end
+    end
+
+def main : IO Unit :=
+    do let! argv := prim_argv;
+       if eq_nat (length String argv) 2 then registry_inspect (nth String "" 1 argv)
+       else registry_fail "usage: registry DIR"

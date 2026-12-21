@@ -1,0 +1,8 @@
+import "../../../std/test.ouro", "_ouro_pkgs/greet/src/lib.ouro";
+
+-- @entry main
+def main : IO Unit :=
+    test_run
+      [ assert_true "greet_of preserves True" (greet_of Bool True)
+      , assert_true "greet_of preserves False" (notb (greet_of Bool False))
+      ]
